@@ -1,26 +1,31 @@
+
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../features/auth/AuthContext';
 import { Role, User } from '../types';
-import { User as UserIcon, Stethoscope, Droplets, Building } from 'lucide-react';
+import { User as UserIcon, Stethoscope, Droplets, Building, BriefcaseMedical } from 'lucide-react';
 
 const SPECIALIZATIONS = [
-  'Dermatologist',
-  'Cardiologist',
-  'Neurologist',
-  'Oncologist',
-  'Gastroenterologist',
-  'Pediatrician',
-  'Orthopedic Surgeon',
-  'General Physician',
-  'ENT Specialist',
-  'Ophthalmologist',
-  'Psychiatrist',
-  'Gynecologist',
-  'Urologist',
-  'Dentist',
-  'Pulmonologist'
+    'Cardiologist',
+    'Dentist',
+    'Dermatologist',
+    'ENT Specialist',
+    'Gastroenterologist',
+    'General Physician',
+    'Gynecologist',
+    'Neurologist',
+    'Oncologist',
+    'Ophthalmologist',
+    'Orthopedic Surgeon',
+    'Pediatrician',
+    'Psychiatrist',
+    'Pulmonologist',
+    'Urologist'
 ];
+
+const BLOOD_GROUPS = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
+
+const QUALIFICATIONS = ["MBBS", "MD", "MS", "DNB", "BDS", "MDS", "BAMS", "BHMS", "PhD"];
 
 const RegisterPage: React.FC = () => {
   const { register } = useAuth();
@@ -39,6 +44,7 @@ const RegisterPage: React.FC = () => {
     consultationFee: '',
   });
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
@@ -53,12 +59,14 @@ const RegisterPage: React.FC = () => {
         dob: '',
         specialization: '',
         qualifications: '',
+        consultationFee: ''
     }));
   }
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setLoading(true);
 
     const userData: Omit<User, 'id'> = {
       name: formData.name,
@@ -74,17 +82,21 @@ const RegisterPage: React.FC = () => {
     } else if (formData.role === Role.Doctor) {
         userData.specialization = formData.specialization;
         userData.qualifications = formData.qualifications;
-        userData.consultationFee = parseFloat(formData.consultationFee);
+        userData.consultationFee = Number(formData.consultationFee);
+        // Default availability for new doctors
+        userData.availability = ['09:00 AM', '10:00 AM', '11:00 AM', '02:00 PM']; 
     } else if (formData.role === Role.Donor) {
         userData.bloodGroup = formData.bloodGroup;
     }
 
-    const success = register(userData);
+    const success = await register(userData);
+    setLoading(false);
+    
     if (success) {
       alert('Registration successful! Please log in.');
       navigate('/login');
     } else {
-      setError('An account with this email already exists.');
+      setError('Registration failed. Email might already be in use.');
     }
   };
 
@@ -92,6 +104,7 @@ const RegisterPage: React.FC = () => {
     { role: Role.Patient, icon: <UserIcon className="h-6 w-6" /> },
     { role: Role.Doctor, icon: <Stethoscope className="h-6 w-6" /> },
     { role: Role.Donor, icon: <Droplets className="h-6 w-6" /> },
+    { role: Role.Staff, icon: <BriefcaseMedical className="h-6 w-6" /> },
     { role: Role.Admin, icon: <Building className="h-6 w-6" /> },
   ];
 
@@ -101,48 +114,61 @@ const RegisterPage: React.FC = () => {
         return (
           <>
             <input name="dob" type="date" required title="Date of Birth" className="input-field" value={formData.dob} onChange={handleInputChange} />
-            <input name="bloodGroup" type="text" required className="input-field rounded-b-md" placeholder="Blood Group (e.g., A+)" value={formData.bloodGroup} onChange={handleInputChange} />
+            <select 
+                name="bloodGroup" 
+                required 
+                className="input-field rounded-b-md bg-white" 
+                value={formData.bloodGroup} 
+                onChange={handleInputChange}
+            >
+                <option value="">Select Blood Group</option>
+                {BLOOD_GROUPS.map(bg => <option key={bg} value={bg}>{bg}</option>)}
+            </select>
           </>
         );
       case Role.Doctor:
         return (
           <>
             <select 
-              name="specialization" 
-              required 
-              className="input-field"
-              value={formData.specialization} 
-              onChange={handleInputChange}
+                name="specialization" 
+                required 
+                className="input-field bg-white" 
+                value={formData.specialization} 
+                onChange={handleInputChange}
             >
-              <option value="">Select Specialization</option>
-              {SPECIALIZATIONS.map(spec => (
-                <option key={spec} value={spec}>{spec}</option>
-              ))}
+                <option value="">Select Specialization</option>
+                {SPECIALIZATIONS.map(spec => (
+                    <option key={spec} value={spec}>{spec}</option>
+                ))}
             </select>
-            <input 
-              name="qualifications" 
-              type="text" 
-              required 
-              className="input-field" 
-              placeholder="Qualifications (e.g., MBBS, MD)" 
-              value={formData.qualifications} 
-              onChange={handleInputChange} 
-            />
-            <input 
-              name="consultationFee" 
-              type="number" 
-              required 
-              className="input-field rounded-b-md" 
-              placeholder="Consultation Fee (₹)" 
-              value={formData.consultationFee} 
-              onChange={handleInputChange} 
-            />
+            <select 
+                name="qualifications" 
+                required 
+                className="input-field bg-white" 
+                value={formData.qualifications} 
+                onChange={handleInputChange}
+            >
+                <option value="">Select Qualification</option>
+                {QUALIFICATIONS.map(qual => (
+                    <option key={qual} value={qual}>{qual}</option>
+                ))}
+            </select>
+            <input name="consultationFee" type="number" required className="input-field rounded-b-md" placeholder="Consultation Fee (INR)" value={formData.consultationFee} onChange={handleInputChange} />
           </>
         );
       case Role.Donor:
         return (
           <>
-            <input name="bloodGroup" type="text" required className="input-field rounded-b-md" placeholder="Blood Group (e.g., O-)" value={formData.bloodGroup} onChange={handleInputChange} />
+            <select 
+                name="bloodGroup" 
+                required 
+                className="input-field rounded-b-md bg-white" 
+                value={formData.bloodGroup} 
+                onChange={handleInputChange}
+            >
+                <option value="">Select Blood Group</option>
+                {BLOOD_GROUPS.map(bg => <option key={bg} value={bg}>{bg}</option>)}
+            </select>
           </>
         );
       default:
@@ -167,7 +193,7 @@ const RegisterPage: React.FC = () => {
           
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-2">Register as a...</label>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-2 lg:grid-cols-5 gap-2">
               {roleOptions.map(({ role, icon }) => (
                 <button
                   key={role} type="button" onClick={() => handleRoleChange(role)}
@@ -176,7 +202,7 @@ const RegisterPage: React.FC = () => {
                   }`}
                 >
                   {icon}
-                  <span className="mt-2 text-xs font-medium text-center">{role}</span>
+                  <span className="mt-2 text-[10px] font-medium text-center leading-tight">{role}</span>
                 </button>
               ))}
             </div>
@@ -193,8 +219,8 @@ const RegisterPage: React.FC = () => {
           <style>{`.input-field { appearance: none; border-radius: 0; position: relative; display: block; width: 100%; padding: 0.75rem; border: 1px solid #D1D5DB; placeholder-color: #6B7280; color: #111827; outline: none; } .input-field:focus { z-index: 10; ring: 2px; ring-color: #3B82F6; border-color: #3B82F6; }`}</style>
           
           <div>
-            <button type="submit" className="group relative w-full flex justify-center py-3 px-4 border border-transparent text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500">
-              Register
+            <button type="submit" disabled={loading} className="group relative w-full flex justify-center py-3 px-4 border border-transparent text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:bg-blue-400">
+              {loading ? 'Registering...' : 'Register'}
             </button>
           </div>
         </form>

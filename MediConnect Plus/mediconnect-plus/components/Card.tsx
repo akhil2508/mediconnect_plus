@@ -7,11 +7,6 @@ interface CardProps {
   title?: string;
 }
 
-
-// ? means optional 
-// ${} is used for concatenate in class (called as temporal string)
-
-
 const Card: React.FC<CardProps> = ({ children, className, title }) => {
   return (
     <div className={`bg-white rounded-xl shadow-lg overflow-hidden transition-shadow hover:shadow-xl ${className}`}>
@@ -28,5 +23,3 @@ const Card: React.FC<CardProps> = ({ children, className, title }) => {
 };
 
 export default Card;
-
-// Other components can import only when we export

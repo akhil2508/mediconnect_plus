@@ -1,48 +1,16 @@
-import React, { useState, useCallback, useEffect } from 'react';
-import { Doctor, Appointment, Prescription } from '../../types';
-import { appointmentService, prescriptionService, doctorService } from '../../services/apiService';
+
+import React, { useState, useEffect } from 'react';
+import { User, Appointment, Prescription } from '../../types';
 import Card from '../../components/Card';
 import Spinner from '../../components/Spinner';
 import { Calendar, Stethoscope, Pill, Clock, X, FileText, CreditCard, CheckCircle, AlertCircle } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
-
-// FIX: Added missing patientId and doctorId properties to conform to the Appointment type.
-const initialAppointments: Appointment[] = [
-  { id: 'app1', patientId: 'user-johndoe', doctorId: 'doc-gupta', patientName: 'Abhishek Dwivedi', doctorName: 'Dr. Naveen Gupta', doctorSpecialization: 'Cardiologist', date: '2024-08-15', time: '10:00 AM', status: 'Confirmed' },
-  { id: 'app2', patientId: 'user-johndoe', doctorId: 'doc-sengar', patientName: 'Abhishek Dwivedi', doctorName: 'Dr. Vikas Sengar', doctorSpecialization: 'Gastroenterologist', date: '2025-10-15', time: '02:30 PM', status: 'Confirmed' },
-];
-
-const mockPrescriptions: Prescription[] = [
-    { 
-        id: 'pre1', 
-        appointmentId: 'app1', 
-        doctorName: 'Dr. Naveen Gupta', 
-        patientName: 'Abhishek Dwivedi',
-        date: '2024-08-15', 
-        notes: 'Take medication after meals. Get plenty of rest and drink fluids. Follow up in 2 weeks.',
-        medicines: [
-            { id: 1, name: 'Lisinopril 10mg', frequency: 'Once a day' },
-            { id: 2, name: 'Aspirin 81mg', frequency: 'Once a day' },
-        ]
-    },
-    { 
-        id: 'pre2', 
-        appointmentId: 'app2', 
-        doctorName: 'Dr. Vikas Sengar', 
-        patientName: 'Abhishek Dwivedi',
-        date: '2025-07-20', 
-        notes: 'Apply ointment to the affected area. Avoid heavy lifting for a month.',
-        medicines: [
-            { id: 1, name: 'Ibuprofen 400mg', frequency: 'As needed for pain' },
-            { id: 2, name: 'Topical steroid cream', frequency: 'Twice a day' },
-        ]
-    },
-];
+import { useData } from '../data/DataContext';
 
 interface BookingModalProps {
-    doctor: Doctor;
+    doctor: User;
     onClose: () => void;
-    onConfirm: (doctor: Doctor, slot: string) => void;
+    onConfirm: (doctor: User, slot: string) => void;
 }
 
 const BookingModal: React.FC<BookingModalProps> = ({ doctor, onClose, onConfirm }) => {
@@ -64,21 +32,26 @@ const BookingModal: React.FC<BookingModalProps> = ({ doctor, onClose, onConfirm 
                 <p className="text-gray-700">with <span className="font-semibold">{doctor.name}</span> ({doctor.specialization})</p>
                 
                 <div className="my-6">
-                    <h4 className="text-md font-semibold text-gray-700 mb-3">Select an available slot for tomorrow:</h4>
+                    <h4 className="text-md font-semibold text-gray-700 mb-3">Select an available slot:</h4>
                     <div className="flex flex-wrap gap-3">
-                        {doctor.availability.map(slot => (
-                            <button 
-                                key={slot}
-                                onClick={() => setSelectedSlot(slot)}
-                                className={`px-4 py-2 rounded-full text-sm font-medium transition-colors ${
-                                    selectedSlot === slot 
-                                    ? 'bg-blue-600 text-white' 
-                                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                                }`}
-                            >
-                                {slot}
-                            </button>
-                        ))}
+                        {doctor.availability && doctor.availability.length > 0 ? (
+                             doctor.availability.map(slot => (
+                                <button 
+                                    key={slot}
+                                    onClick={() => setSelectedSlot(slot)}
+                                    className={`px-4 py-2 rounded-full text-sm font-medium transition-colors ${
+                                        selectedSlot === slot 
+                                        ? 'bg-blue-600 text-white' 
+                                        : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                                    }`}
+                                >
+                                    {slot}
+                                </button>
+                            ))
+                        ) : (
+                            <p className="text-gray-500 text-sm italic">No slots available.</p>
+                        )}
+                       
                     </div>
                 </div>
 
@@ -178,78 +151,52 @@ const getAppointmentCardClasses = (status: Appointment['status']) => {
 
 const PatientDashboard: React.FC = () => {
   const { user } = useAuth();
-  const [specializations, setSpecializations] = useState<string[]>([]);
+  const { doctors, appointments, prescriptions, addAppointment, refreshData } = useData();
+  
   const [selectedSpec, setSelectedSpec] = useState<string>('');
-  const [doctors, setDoctors] = useState<Doctor[]>([]);
-  const [loading, setLoading] = useState<boolean>(true); // Start with loading true
-  const [appointments, setAppointments] = useState<Appointment[]>([]);
-  const [prescriptions, setPrescriptions] = useState<Prescription[]>([]);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const fetchData = async () => {
-      try {
-        setLoading(true);
-        setError(null);
-        
-        const [appointmentsData, prescriptionsData] = await Promise.all([
-          appointmentService.getAppointments(),
-          prescriptionService.getPrescriptions()
-        ]);
-
-        setAppointments(appointmentsData);
-        setPrescriptions(prescriptionsData);
-      } catch (err) {
-        setError('Failed to load dashboard data');
-        console.error(err);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchData();
-  }, []);
+  const [filteredDoctors, setFilteredDoctors] = useState<User[]>([]);
   const [isBookingModalOpen, setIsBookingModalOpen] = useState(false);
-  const [selectedDoctor, setSelectedDoctor] = useState<Doctor | null>(null);
+  const [selectedDoctor, setSelectedDoctor] = useState<User | null>(null);
   const [selectedPrescription, setSelectedPrescription] = useState<Prescription | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
 
-  // Fetch specializations on component mount
+  // Initial Data Load
   useEffect(() => {
-    const fetchSpecializations = async () => {
+    const loadData = async () => {
+      setIsLoading(true);
       try {
-        setLoading(true);
-        const specs = await doctorService.getSpecializations();
-        setSpecializations(specs || []); // Ensure we always set an array
-        if (specs && specs.length > 0) {
-          setSelectedSpec(specs[0]);
-        }
-      } catch (err) {
-        console.error('Failed to fetch specializations:', err);
-        setError('Failed to load doctor specializations');
-        setSpecializations([]); // Set empty array on error
+        await refreshData();
+      } catch (error) {
+        console.error('Error loading data:', error);
       } finally {
-        setLoading(false);
+        setIsLoading(false);
       }
     };
-    fetchSpecializations();
+    loadData();
   }, []);
 
-  // Find doctors by specialization
-  const findDoctors = useCallback(async () => {
-    try {
-      setLoading(true);
-      setDoctors([]);
-      const result = await doctorService.getDoctorsBySpecialization(selectedSpec);
-      setDoctors(result);
-    } catch (err) {
-      console.error('Failed to fetch doctors:', err);
-      setError('Failed to find doctors. Please try again.');
-    } finally {
-      setLoading(false);
-    }
-  }, [selectedSpec]);
+  // Derive available specializations from actual doctor data
+  const availableSpecializations = Array.from(
+    new Set(doctors.map(d => d.specialization || 'General'))
+  ).sort();
 
-  const handleOpenBookingModal = (doctor: Doctor) => {
+  // Filter doctors based on selection
+  useEffect(() => {
+      if (selectedSpec) {
+          setFilteredDoctors(doctors.filter(d => d.specialization === selectedSpec));
+      } else {
+          setFilteredDoctors(doctors);
+      }
+  }, [selectedSpec, doctors]);
+
+  if (isLoading) {
+    return <div className="flex justify-center items-center h-screen"><Spinner /></div>;
+  }
+
+  const myAppointments = appointments.filter(a => a.patientId === user?.id);
+  const myPrescriptions = prescriptions.filter(p => p.patientName === user?.name);
+
+  const handleOpenBookingModal = (doctor: User) => {
     setSelectedDoctor(doctor);
     setIsBookingModalOpen(true);
   };
@@ -259,22 +206,21 @@ const PatientDashboard: React.FC = () => {
     setIsBookingModalOpen(false);
   };
 
-  const handleConfirmBooking = async (doctor: Doctor, slot: string) => {
-    try {
-      setLoading(true);
-      const appointment = await appointmentService.createAppointment({
-        doctorId: doctor.id,
-        dateTime: slot,
-        notes: ''
-      });
-      setAppointments(prev => [appointment, ...prev]);
-      handleCloseBookingModal();
-      alert('Appointment scheduled successfully!');
-    } catch (err) {
-      alert('Failed to schedule appointment. Please try again.');
-    } finally {
-      setLoading(false);
-    }
+  const handleConfirmBooking = (doctor: User, slot: string) => {
+    const newAppointment: Appointment = {
+      id: `app-${Date.now()}`,
+      patientId: user?.id || '',
+      doctorId: doctor.id,
+      patientName: user?.name || 'Unknown',
+      doctorName: doctor.name,
+      doctorSpecialization: doctor.specialization || 'General',
+      date: new Date().toLocaleDateString(), // simplified date
+      time: slot,
+      status: 'Pending',
+    };
+    addAppointment(newAppointment);
+    handleCloseBookingModal();
+    alert(`Appointment request with ${doctor.name} at ${slot} sent!`);
   };
 
   const handleViewPrescription = (prescription: Prescription) => {
@@ -285,48 +231,12 @@ const PatientDashboard: React.FC = () => {
       setSelectedPrescription(null);
   };
 
-  if (loading) {
-    return <div className="flex justify-center items-center h-64"><Spinner /></div>;
-  }
-
-  if (error) {
-    return (
-      <div className="text-center p-8 bg-red-50 rounded-lg">
-        <p className="text-red-600">{error}</p>
-        <button 
-          onClick={() => window.location.reload()} 
-          className="mt-4 px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700"
-        >
-          Retry
-        </button>
-      </div>
-    );
-  }
-
-  if (loading) {
-    return <div className="flex justify-center items-center h-64"><Spinner /></div>;
-  }
-
-  if (error) {
-    return (
-      <div className="text-center p-8 bg-red-50 rounded-lg">
-        <p className="text-red-600">{error}</p>
-        <button 
-          onClick={() => window.location.reload()} 
-          className="mt-4 px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700"
-        >
-          Retry
-        </button>
-      </div>
-    );
-  }
-
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
       {/* Left Column: Appointments and Prescriptions */}
       <div className="lg:col-span-1 space-y-8">
         <Card title="Upcoming Appointments">
-           {(appointments || []).map(app => (
+           {myAppointments.length > 0 ? myAppointments.map(app => (
                <div key={app.id} className={`p-4 mb-2 rounded-lg border ${getAppointmentCardClasses(app.status)}`}>
                    <div className="flex justify-between items-start">
                     <p className="font-semibold text-gray-800">{app.doctorName} <span className="text-sm font-normal text-gray-600">({app.doctorSpecialization})</span></p>
@@ -335,12 +245,16 @@ const PatientDashboard: React.FC = () => {
                    <div className="flex items-center text-sm text-gray-700 mt-1">
                        <Calendar className="h-4 w-4 mr-2" /> {app.date} at {app.time}
                    </div>
+                   {app.consultationFee && (
+                       <div className="flex items-center text-sm text-gray-700 mt-1">
+                           <CreditCard className="h-4 w-4 mr-2 text-green-600" /> ₹{app.consultationFee}
+                       </div>
+                   )}
                </div>
-           ))}
-           {(!appointments || appointments.length === 0) && <p className="text-gray-500">No upcoming appointments.</p>}
+           )) : <p className="text-gray-500">No upcoming appointments.</p>}
         </Card>
         <Card title="My Prescriptions">
-            {(prescriptions || []).map(pre => (
+            {myPrescriptions.length > 0 ? myPrescriptions.map(pre => (
                  <div key={pre.id} className="p-4 mb-2 bg-blue-50 rounded-lg border border-blue-200">
                     <p className="font-semibold text-blue-800">From: {pre.doctorName}</p>
                     <div className="flex items-center text-sm text-gray-700 mt-1">
@@ -352,8 +266,7 @@ const PatientDashboard: React.FC = () => {
                         View Details
                      </button>
                  </div>
-            ))}
-            {(!prescriptions || prescriptions.length === 0) && <p className="text-gray-500">No prescriptions found.</p>}
+            )) : <p className="text-gray-500">No prescriptions found.</p>}
         </Card>
       </div>
 
@@ -364,51 +277,42 @@ const PatientDashboard: React.FC = () => {
             <select
               value={selectedSpec}
               onChange={(e) => setSelectedSpec(e.target.value)}
-              className="w-full md:w-1/2 p-3 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-              disabled={!specializations.length}
+              className="w-full p-3 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
-              <option value="">Select a specialization</option>
-              {(specializations || []).map(spec => <option key={spec} value={spec}>{spec}</option>)}
+              <option value="">All Specializations</option>
+              {availableSpecializations.map(spec => <option key={spec} value={spec}>{spec}</option>)}
             </select>
-            <button
-              onClick={findDoctors}
-              disabled={loading || !selectedSpec}
-              className="w-full md:w-auto bg-blue-600 text-white font-bold py-3 px-6 rounded-md hover:bg-blue-700 transition duration-300 disabled:bg-gray-400"
-            >
-              {loading ? 'Searching...' : 'Find Doctors'}
-            </button>
           </div>
-          {loading && <Spinner />}
-          {!loading && (
+          
+          {filteredDoctors.length > 0 ? (
             <div className="space-y-4">
-              {(doctors || []).map(doc => (
-                <div key={doc.id} className="p-4 border rounded-lg bg-white shadow-sm">
+              {filteredDoctors.map(doc => (
+                <div key={doc.id} className="p-4 border rounded-lg bg-white shadow-sm transition hover:shadow-md">
                   <div className="flex justify-between items-start">
                     <div>
                         <h4 className="font-bold text-lg text-gray-800">{doc.name}</h4>
                         <p className="text-sm text-gray-600 flex items-center mt-1"><Stethoscope className="h-4 w-4 mr-2" />{doc.specialization} - {doc.qualifications}</p>
                         <p className="text-sm text-gray-800 flex items-center font-semibold mt-1"><CreditCard className="h-4 w-4 mr-2 text-green-600" />₹{doc.consultationFee} Consultation Fee</p>
                     </div>
-                    <button onClick={() => handleOpenBookingModal(doc)} className="bg-green-500 text-white text-sm font-semibold py-1 px-3 rounded-full hover:bg-green-600 flex-shrink-0 ml-4">Book Now</button>
+                    <button onClick={() => handleOpenBookingModal(doc)} className="bg-green-500 text-white text-sm font-semibold py-2 px-4 rounded-full hover:bg-green-600 flex-shrink-0 ml-4 shadow">Book Now</button>
                   </div>
                   <div className="mt-4">
                     <h5 className="text-sm font-semibold mb-2 text-gray-700">Available Slots:</h5>
                     <div className="flex flex-wrap gap-2">
-                      {(doc.availability || []).map(slot => (
+                      {doc.availability && doc.availability.length > 0 ? doc.availability.map(slot => (
                         <div key={slot} className="flex items-center bg-gray-100 text-gray-800 text-xs font-medium px-2.5 py-1.5 rounded-full">
                           <Clock className="h-3 w-3 mr-1.5" /> {slot}
                         </div>
-                      ))}
+                      )) : <span className="text-sm text-gray-500 italic">No slots set by doctor.</span>}
                     </div>
                   </div>
                 </div>
               ))}
-              {(!doctors || doctors.length === 0) && !loading && (
-                <div className="text-center p-4 bg-gray-50 rounded-lg">
-                  <p className="text-gray-600">No doctors found for this specialization.</p>
-                </div>
-              )}
             </div>
+          ) : (
+              <div className="text-center py-10">
+                  <p className="text-gray-500 text-lg">No doctors found for this criteria.</p>
+              </div>
           )}
         </Card>
       </div>
@@ -417,6 +321,7 @@ const PatientDashboard: React.FC = () => {
             doctor={selectedDoctor}
             onClose={handleCloseBookingModal}
             onConfirm={handleConfirmBooking}
+            key={selectedDoctor.id}
         />
       )}
       {selectedPrescription && (

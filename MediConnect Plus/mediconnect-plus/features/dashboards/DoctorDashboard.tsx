@@ -1,16 +1,11 @@
-import React, { useState } from 'react';
-import { Appointment, Medicine } from '../../types';
+
+import React, { useState, useEffect } from 'react';
+import { Appointment, Medicine, Prescription } from '../../types';
 import Card from '../../components/Card';
 import Spinner from '../../components/Spinner';
 import { useAuth } from '../auth/AuthContext';
-import { Calendar, User, FileText, PlusCircle, Trash2, Eye, Pill } from 'lucide-react';
-
-// FIX: Added missing patientId and doctorId properties to conform to the Appointment type.
-const initialAppointments: Appointment[] = [
-    { id: 'app1', patientId: 'patient-alice', doctorId: 'doc-self', patientName: 'Alice Johnson', doctorName: 'Dr. Me', doctorSpecialization: 'Cardiologist', date: 'Today', time: '10:00 AM', status: 'Pending' },
-    { id: 'app2', patientId: 'patient-bob', doctorId: 'doc-self', patientName: 'Bob Williams', doctorName: 'Dr. Me', doctorSpecialization: 'Cardiologist', date: 'Today', time: '11:30 AM', status: 'Confirmed' },
-    { id: 'app3', patientId: 'patient-charlie', doctorId: 'doc-self', patientName: 'Charlie Brown', doctorName: 'Dr. Me', doctorSpecialization: 'Cardiologist', date: 'Tomorrow', time: '09:00 AM', status: 'Confirmed' },
-];
+import { useData } from '../data/DataContext';
+import { Calendar, User, FileText, PlusCircle, Trash2, Eye, Pill, Clock, X, Zap, ListPlus } from 'lucide-react';
 
 // --- Prescription Preview Modal Component ---
 interface PrescriptionData {
@@ -114,21 +109,61 @@ const PrescriptionPreviewModal: React.FC<PrescriptionPreviewModalProps> = ({ pre
 
 const DoctorDashboard: React.FC = () => {
     const { user } = useAuth();
-    const [appointments, setAppointments] = useState<Appointment[]>(initialAppointments);
-    const [patientName, setPatientName] = useState('Alice Johnson');
+    const { appointments, updateAppointmentStatus, addPrescription, updateDoctorAvailability, refreshData } = useData();
+
+    // Local state for prescription form
+    const [patientName, setPatientName] = useState('');
     const [prescriptionDate, setPrescriptionDate] = useState(new Date().toISOString().split('T')[0]);
     const [customNotes, setCustomNotes] = useState('');
     const [medicines, setMedicines] = useState<Medicine[]>([]);
     const [newMedicineName, setNewMedicineName] = useState('');
     const [newMedicineFreq, setNewMedicineFreq] = useState('Once a day');
+    
+    // State for Slots
+    const [slots, setSlots] = useState<string[]>(user?.availability || []);
+    
+    // Availability Tab State
+    const [availabilityMode, setAvailabilityMode] = useState<'manual' | 'auto'>('manual');
+    
+    // Manual Mode State
+    const [newSlot, setNewSlot] = useState('09:00');
+
+    // Auto Mode State
+    const [batchStart, setBatchStart] = useState('09:00');
+    const [batchEnd, setBatchEnd] = useState('17:00');
+    const [slotDuration, setSlotDuration] = useState(15); // minutes
+    
     const [loading, setLoading] = useState(false);
     const [isPreviewOpen, setIsPreviewOpen] = useState(false);
     const [isSigned, setIsSigned] = useState(false);
+    const [isInitializing, setIsInitializing] = useState(true);
     
+    // Initial data load
+    useEffect(() => {
+        const loadData = async () => {
+            setIsInitializing(true);
+            try {
+                await refreshData();
+            } catch (error) {
+                console.error('Error loading data:', error);
+            } finally {
+                setIsInitializing(false);
+            }
+        };
+        loadData();
+    }, []);
+    
+    // Sync slots from user object
+    useEffect(() => {
+        if (user?.availability) {
+            setSlots(user.availability);
+        }
+    }, [user]);
+
+    const myAppointments = appointments.filter(a => a.doctorId === user?.id);
+
     const handleConfirmAppointment = (appId: string) => {
-        setAppointments(prev =>
-            prev.map(app => (app.id === appId ? { ...app, status: 'Confirmed' } : app))
-        );
+        updateAppointmentStatus(appId, 'Confirmed');
     };
 
     const handleAddMedicine = () => {
@@ -152,7 +187,7 @@ const DoctorDashboard: React.FC = () => {
             alert("Please provide the patient's name and add at least one medicine before previewing.");
             return;
         }
-        setIsSigned(false); // Reset signature state each time preview is opened
+        setIsSigned(false); 
         setIsPreviewOpen(true);
     };
     
@@ -162,15 +197,103 @@ const DoctorDashboard: React.FC = () => {
 
     const handleConfirmUpload = async () => {
         setLoading(true);
-        // Here you would typically have an API call
-        await new Promise(resolve => setTimeout(resolve, 1500)); // Simulate network request
+        const newPrescription: Prescription = {
+            id: `pre-${Date.now()}`,
+            appointmentId: 'manual',
+            doctorName: user?.name || 'Doctor',
+            patientName: patientName,
+            date: prescriptionDate,
+            notes: customNotes,
+            medicines: medicines
+        };
+        
+        await new Promise(resolve => setTimeout(resolve, 1000)); 
+        addPrescription(newPrescription);
+        
         setLoading(false);
-        setIsPreviewOpen(false); // Close modal on success
-        alert(`Prescription for ${patientName} has been uploaded and the patient notified.`);
+        setIsPreviewOpen(false);
+        alert(`Prescription for ${patientName} has been uploaded.`);
         
         // Reset form state
+        setPatientName('');
         setMedicines([]);
         setCustomNotes('');
+    };
+
+    // --- Helper: Format Time to AM/PM ---
+    const formatTime12Hour = (time24: string) => {
+        let [hours, minutes] = time24.split(':');
+        let h = parseInt(hours);
+        const ampm = h >= 12 ? 'PM' : 'AM';
+        h = h % 12;
+        h = h ? h : 12; // the hour '0' should be '12'
+        return `${h.toString().padStart(2, '0')}:${minutes} ${ampm}`;
+    };
+
+    // --- Slot Management Handlers ---
+    
+    const handleManualAddSlot = () => {
+        const formattedSlot = formatTime12Hour(newSlot);
+        if (!slots.includes(formattedSlot)) {
+            const newSlots = [...slots, formattedSlot].sort(); // Basic string sort, ideally needs date object sort
+            updateSlots(newSlots);
+        }
+    };
+
+    const handleBatchGenerate = () => {
+        if (batchStart >= batchEnd) {
+            alert("End time must be after start time.");
+            return;
+        }
+
+        const start = new Date(`2000-01-01T${batchStart}`);
+        const end = new Date(`2000-01-01T${batchEnd}`);
+        const generatedSlots: string[] = [];
+
+        while (start < end) {
+            const timeString = start.toTimeString().slice(0, 5); // "HH:MM"
+            const formatted = formatTime12Hour(timeString);
+            if (!slots.includes(formatted) && !generatedSlots.includes(formatted)) {
+                generatedSlots.push(formatted);
+            }
+            start.setMinutes(start.getMinutes() + Number(slotDuration));
+        }
+
+        // Combine with existing slots and sort
+        // Note: Sorting strings "09:00 AM" and "02:00 PM" is tricky alphabetically.
+        // For simplicity in this mock, we append.
+        const combinedSlots = [...slots, ...generatedSlots];
+        // Basic dedupe just in case
+        const uniqueSlots = Array.from(new Set(combinedSlots));
+        
+        updateSlots(uniqueSlots);
+        alert(`Generated ${generatedSlots.length} new slots.`);
+    };
+
+    const handleRemoveSlot = (slotToRemove: string) => {
+        const newSlots = slots.filter(s => s !== slotToRemove);
+        updateSlots(newSlots);
+    };
+
+    const updateSlots = (newSlots: string[]) => {
+        setSlots(newSlots);
+        if (user?.id) {
+            updateDoctorAvailability(user.id, newSlots);
+        }
+    }
+
+    const handleClearAllSlots = () => {
+        if(confirm("Are you sure you want to clear all availability slots?")) {
+            updateSlots([]);
+        }
+    }
+
+    if (isInitializing) {
+        return <div className="flex justify-center items-center h-screen"><Spinner /></div>;
+    }
+
+    if (!user) {
+        return <div className="text-center p-8">Loading user data...</div>;
     }
 
     return (
@@ -179,31 +302,133 @@ const DoctorDashboard: React.FC = () => {
                 @import url('https://fonts.googleapis.com/css2?family=Caveat:wght@700&display=swap');
             </style>
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-                <div className="lg:col-span-1">
-                    <Card title="Today's Appointments">
-                        <div className="space-y-4">
-                            {appointments.filter(a => a.date === 'Today').map(app => (
+                <div className="lg:col-span-1 space-y-8">
+                    <Card title="My Appointments">
+                        <div className="space-y-4 max-h-[400px] overflow-y-auto">
+                            {myAppointments.length > 0 ? myAppointments.map(app => (
                                 <div key={app.id} className={`p-4 rounded-lg border ${app.status === 'Confirmed' ? 'bg-green-50 border-green-200' : 'bg-yellow-50 border-yellow-200'}`}>
                                     <p className="font-semibold text-gray-800">{app.patientName}</p>
                                     <div className="flex items-center text-sm text-gray-600 mt-1">
-                                        <Calendar className="h-4 w-4 mr-2" /> {app.time}
+                                        <Calendar className="h-4 w-4 mr-2" /> {app.date} at {app.time}
                                     </div>
                                     <div className="mt-2 flex gap-2">
-                                        <button className="text-xs bg-blue-500 text-white py-1 px-2 rounded hover:bg-blue-600">View Details</button>
-                                        {app.status === 'Pending' && (
+                                        {app.status === 'Pending' ? (
                                             <button 
                                                 onClick={() => handleConfirmAppointment(app.id)}
-                                                className="text-xs bg-green-500 text-white py-1 px-2 rounded hover:bg-green-600"
+                                                className="text-xs bg-green-500 text-white py-1 px-2 rounded hover:bg-green-600 w-full"
                                             >
-                                                Confirm
+                                                Confirm Request
                                             </button>
+                                        ) : (
+                                            <span className="text-xs bg-gray-200 text-gray-700 py-1 px-2 rounded w-full text-center">Confirmed</span>
                                         )}
                                     </div>
                                 </div>
-                            ))}
+                            )) : <p className="text-gray-500">No appointments found.</p>}
+                        </div>
+                    </Card>
+                    
+                    <Card title="Manage Availability">
+                        {/* Tabs */}
+                        <div className="flex mb-4 border-b">
+                            <button 
+                                onClick={() => setAvailabilityMode('manual')}
+                                className={`flex-1 py-2 text-sm font-medium flex items-center justify-center ${availabilityMode === 'manual' ? 'text-blue-600 border-b-2 border-blue-600' : 'text-gray-500 hover:text-gray-700'}`}
+                            >
+                                <ListPlus className="h-4 w-4 mr-2" /> Manual Add
+                            </button>
+                            <button 
+                                onClick={() => setAvailabilityMode('auto')}
+                                className={`flex-1 py-2 text-sm font-medium flex items-center justify-center ${availabilityMode === 'auto' ? 'text-blue-600 border-b-2 border-blue-600' : 'text-gray-500 hover:text-gray-700'}`}
+                            >
+                                <Zap className="h-4 w-4 mr-2" /> Auto-Schedule
+                            </button>
+                        </div>
+
+                        {/* Manual Mode */}
+                        {availabilityMode === 'manual' && (
+                            <div className="mb-4 animate-fade-in">
+                                <label className="block text-xs font-medium text-gray-700 mb-1">Pick a Time</label>
+                                <div className="flex gap-2">
+                                    <input 
+                                        type="time" 
+                                        value={newSlot} 
+                                        onChange={(e) => setNewSlot(e.target.value)}
+                                        className="flex-grow p-2 border rounded-md"
+                                    />
+                                    <button 
+                                        onClick={handleManualAddSlot}
+                                        className="bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 flex items-center"
+                                    >
+                                        <PlusCircle className="h-5 w-5" />
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Auto Mode */}
+                        {availabilityMode === 'auto' && (
+                            <div className="mb-4 space-y-3 animate-fade-in">
+                                <div className="grid grid-cols-2 gap-2">
+                                    <div>
+                                        <label className="block text-xs font-medium text-gray-700 mb-1">Start Time</label>
+                                        <input type="time" value={batchStart} onChange={(e) => setBatchStart(e.target.value)} className="w-full p-2 border rounded-md text-sm"/>
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs font-medium text-gray-700 mb-1">End Time</label>
+                                        <input type="time" value={batchEnd} onChange={(e) => setBatchEnd(e.target.value)} className="w-full p-2 border rounded-md text-sm"/>
+                                    </div>
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-medium text-gray-700 mb-1">Slot Duration (Min/Patient)</label>
+                                    <select 
+                                        value={slotDuration} 
+                                        onChange={(e) => setSlotDuration(Number(e.target.value))}
+                                        className="w-full p-2 border rounded-md text-sm"
+                                    >
+                                        <option value={10}>10 mins (6 patients/hr)</option>
+                                        <option value={15}>15 mins (4 patients/hr)</option>
+                                        <option value={20}>20 mins (3 patients/hr)</option>
+                                        <option value={30}>30 mins (2 patients/hr)</option>
+                                        <option value={45}>45 mins (Check-ups)</option>
+                                        <option value={60}>60 mins (Surgery/Detailed)</option>
+                                    </select>
+                                </div>
+                                <button 
+                                    onClick={handleBatchGenerate}
+                                    className="w-full bg-green-600 text-white py-2 rounded-md hover:bg-green-700 text-sm font-bold shadow-sm"
+                                >
+                                    Generate Slots
+                                </button>
+                            </div>
+                        )}
+
+                        {/* Slot List */}
+                        <div className="mt-6 pt-4 border-t">
+                            <div className="flex justify-between items-center mb-2">
+                                <span className="text-sm font-bold text-gray-700">Current Availability ({slots.length})</span>
+                                {slots.length > 0 && (
+                                    <button onClick={handleClearAllSlots} className="text-xs text-red-500 hover:underline">Clear All</button>
+                                )}
+                            </div>
+                            <div className="flex flex-wrap gap-2 max-h-40 overflow-y-auto">
+                                {slots.length > 0 ? slots.map(slot => (
+                                    <div key={slot} className="bg-gray-100 border rounded-full px-3 py-1 text-sm flex items-center transition hover:bg-gray-200">
+                                        <Clock className="h-3 w-3 mr-1 text-gray-500" />
+                                        {slot}
+                                        <button 
+                                            onClick={() => handleRemoveSlot(slot)}
+                                            className="ml-2 text-red-500 hover:text-red-700"
+                                        >
+                                            <X className="h-3 w-3" />
+                                        </button>
+                                    </div>
+                                )) : <p className="text-sm text-gray-500 italic">No slots added yet.</p>}
+                            </div>
                         </div>
                     </Card>
                 </div>
+                
                 <div className="lg:col-span-2">
                     <Card title="Create Digital Prescription">
                         <div className="space-y-4">
@@ -214,6 +439,7 @@ const DoctorDashboard: React.FC = () => {
                                         type="text" value={patientName}
                                         onChange={e => setPatientName(e.target.value)}
                                         className="mt-1 block w-full p-2 border border-gray-300 rounded-md shadow-sm"
+                                        placeholder="Enter patient name"
                                     />
                                 </div>
                                 <div>

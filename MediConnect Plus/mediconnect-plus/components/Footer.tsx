@@ -1,9 +1,6 @@
 
 import React from 'react';
 
-
-//mt-auto: Pushes footer to the bottom
-//container mx-auto: Centers content horizontally
 const Footer: React.FC = () => {
   return (
     <footer className="bg-gray-800 text-white mt-auto">

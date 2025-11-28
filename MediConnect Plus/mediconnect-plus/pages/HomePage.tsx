@@ -1,9 +1,18 @@
 
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Stethoscope, Droplets, UserCheck, CalendarDays } from 'lucide-react';
+import { Stethoscope, Droplets, UserCheck, CalendarDays, Activity } from 'lucide-react';
+import { useData } from '../features/data/DataContext';
 
 const HomePage: React.FC = () => {
+  const { inventory } = useData();
+
+  const getBloodColor = (units: number) => {
+    if (units < 10) return 'text-red-600';
+    if (units < 30) return 'text-orange-500';
+    return 'text-green-600';
+  };
+
   return (
     <div className="bg-white">
       {/* Hero Section */}
@@ -25,6 +34,24 @@ const HomePage: React.FC = () => {
             </Link>
           </div>
         </div>
+      </div>
+
+      {/* Real-time Inventory Ticker */}
+      <div className="bg-gray-900 py-6 overflow-hidden">
+          <div className="container mx-auto px-6">
+              <div className="flex items-center justify-center mb-4">
+                  <Activity className="text-red-500 h-6 w-6 mr-2" />
+                  <h2 className="text-white text-xl font-bold">Live Blood Bank Inventory</h2>
+              </div>
+              <div className="grid grid-cols-4 md:grid-cols-8 gap-4 text-center">
+                  {inventory.map(item => (
+                      <div key={item.bloodType} className="bg-gray-800 rounded-lg p-2 border border-gray-700">
+                          <div className="text-red-400 font-bold text-xl">{item.bloodType}</div>
+                          <div className={`text-sm font-medium ${getBloodColor(item.units)}`}>{item.units} Units</div>
+                      </div>
+                  ))}
+              </div>
+          </div>
       </div>
 
       {/* Features Section */}

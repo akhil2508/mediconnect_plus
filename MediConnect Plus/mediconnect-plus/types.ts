@@ -1,8 +1,10 @@
+
 export enum Role {
-  Patient = 'patient',
-  Doctor = 'doctor',
-  Donor = 'donor',
-  Admin = 'admin'
+  Patient = 'Patient',
+  Doctor = 'Doctor',
+  Donor = 'Blood Donor',
+  Staff = 'Hospital Staff',
+  Admin = 'Administrator',
 }
 
 export interface User {
@@ -15,20 +17,18 @@ export interface User {
   // Patient/Donor specific
   bloodGroup?: string;
   dob?: string;
+  // Donor specific
+  credits?: number;
+  lastDonationDate?: string;
   // Doctor specific
   specialization?: string;
   qualifications?: string;
   consultationFee?: number;
+  availability?: string[]; // Array of time strings e.g. "10:00 AM"
 }
 
-export interface Doctor {
-  id: string;
-  name: string;
-  email: string;
-  specialization: string;
-  qualifications?: string;
-  consultationFee?: number;
-  availability?: string[];  // Will be handled separately
+export interface Doctor extends User {
+  // Helper interface if needed, but User covers it
 }
 
 export interface Appointment {
@@ -38,6 +38,7 @@ export interface Appointment {
   patientName: string;
   doctorName: string;
   doctorSpecialization: string;
+  consultationFee?: number | string;
   date: string;
   time: string;
   status: 'Confirmed' | 'Pending' | 'Cancelled';
@@ -64,9 +65,12 @@ export interface BloodDrive {
   name: string;
   location: string;
   date: string;
-  startTime: string;
-  endTime: string;
-  slotsAvailable: number;
+  startTime?: string;
+  endTime?: string;
+  start_time?: string;
+  end_time?: string;
+  slotsAvailable?: number;
+  slots_available?: number;
 }
 
 export interface Donation {
@@ -80,4 +84,12 @@ export interface Donation {
 export interface BloodInventory {
     bloodType: string;
     units: number;
+}
+
+export interface Notification {
+    id: string;
+    userId: string;
+    message: string;
+    date: string;
+    isRead: boolean;
 }
